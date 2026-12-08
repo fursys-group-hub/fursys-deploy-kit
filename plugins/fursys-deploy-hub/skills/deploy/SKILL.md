@@ -110,7 +110,7 @@ test -f .fursys-deploy-hub/services.json && echo HAS_MANIFEST || echo NO_MANIFES
 
 ## ④ 설정값 자동 수집 (사용자에게 거의 묻지 않음)
 앱이 정상 동작하려면 그 앱이 쓰는 설정값을 같이 넣어야 한다. **대부분 자동으로 처리하고, 사용자에게는 거의 묻지 않는다.**
-1. **수집(내부 작업, 용어 노출 금지):** **먼저 `.fursys-deploy-hub/last-verdict.json` 의 `env_plan` 을 읽는다 — 있으면 그 목록(name·class·note·scope)을 1차 목록으로 그대로 쓰고 코드를 다시 뒤지지 않는다(배포 전 검토가 이미 전수 분석했으므로 — 속도).** `env_plan` 의 `note` 가 곧 처리 방법이다: `fgdw`→아래 3(공용계정 자동치환), `secret-gen`→아래 4의 난수 자동생성, `ask`→아래 4의 한 개씩 질문(빠졌으면 **배포 전 강제 질문** — 임의로 건너뛰지 않음), `public-url`/`''`→일반값. `env_plan` 이 없을 때만(검토를 안 돌렸거나 옛 형식) 현재 폴더 `.env` 와 코드 참조를 새로 스캔한다. (**값 자체는 ⑥의 `env-prepare.sh` 가 로컬 `.env` 에서 직접 읽어 채운다 — 모델은 값을 읽어 명령문·목록에 담지 않는다.** 여기서 정하는 건 "어떤 키를 어떻게 처리할지"뿐이다.)
+1. **수집(내부 작업, 용어 노출 금지):** **먼저 `.fursys-deploy-hub/last-verdict.json` 의 `env_plan` 을 읽는다 — 있으면 그 목록(name·class·note·scope)을 1차 목록으로 그대로 쓰고 코드를 다시 뒤지지 않는다(배포 전 검토가 이미 전수 분석했으므로 — 속도).** `env_plan` 의 `note` 가 곧 처리 방법이다: `fgdw`→아래 3(공용계정 자동치환), `datalink`→아래 3-1(배포 도구가 넣음 — 묻지 않음), `secret-gen`→아래 4의 난수 자동생성, `ask`→아래 4의 한 개씩 질문(빠졌으면 **배포 전 강제 질문** — 임의로 건너뛰지 않음), `public-url`/`''`→일반값. `env_plan` 이 없을 때만(검토를 안 돌렸거나 옛 형식) 현재 폴더 `.env` 와 코드 참조를 새로 스캔한다. (**값 자체는 ⑥의 `env-prepare.sh` 가 로컬 `.env` 에서 직접 읽어 채운다 — 모델은 값을 읽어 명령문·목록에 담지 않는다.** 여기서 정하는 건 "어떤 키를 어떻게 처리할지"뿐이다.)
    - ⚠️ **`scope:"local"` 항목은 배포에서 제외한다(묻지도·주입하지도 않음).** `scope:"local"` = 배포 컨테이너에 안 들어가는 코드(로컬 ETL·자료 갱신 스크립트)만 쓰는 값이라 배포에 불필요하다. **이 항목은 질문 대상에서 빼고 `env_json` 에도 넣지 않는다.** `note:"ask"` 가 붙어 있어도 `scope:"local"` 이면 강제 질문하지 않는다(아래 4). 사용자에겐 질문이 아니라 **한 줄 안내만** 한다: "이 값들은 자료 갱신할 때 본인 PC `.env`에서만 쓰는 거예요 — 서버 배포엔 안 들어가요." (`scope` 가 없거나 `"container"` 인 항목만 아래 2~7 처리 대상이다 — 기본값 container, 하위호환.)
 2. **안전 기본값 자동 적용(묻지 않는다):**
    - 운영 모드: `NODE_ENV=production`
@@ -120,6 +120,8 @@ test -f .fursys-deploy-hub/services.json && echo HAS_MANIFEST || echo NO_MANIFES
      - **따옴표 제거 규칙(결정적 — dotenv 와 동일, 즉석 판단 금지):** `.env` 한 줄 `KEY=VALUE` 의 `VALUE` 를 `env_json` 에 실을 때 ① 값의 **첫 글자와 끝 글자가 둘 다 `"`** 이거나 **둘 다 `'`** 이고 길이≥2이면 그 **바깥 한 쌍만** 제거한다(내부 인용부호는 보존). ② 큰따옴표(`"…"`)로 감쌌을 때만 dotenv 처럼 **이스케이프 해제**(`\n`→개행, `\"`→`"`, `\\`→`\`). 작은따옴표(`'…'`)는 **literal**(이스케이프 해제 안 함). ③ 따옴표로 감싸지 않은 값은 **그대로**. ④ **한쪽만 따옴표**(`"abc` 또는 `abc"`)는 짝이 안 맞으므로 **제거하지 않는다**(literal 보존). 예: `"a&b"`→`a&b`, `'x'`→`x`, `""`→빈값, `"postgresql://...&..."`→따옴표 없는 raw 연결문자열. **시크릿 값은 화면·로그에 출력하지 않는다**(정규화는 값을 다루되 출력하지 않는다).
 3. **fgdw(사내 DB) 사용 시:** 접속 계정/비밀번호는 **넣지 않아도 된다.** 프록시가 배포 시 사내 공용 계정으로 자동 채운다. (호스트·DB이름 같은 주소값은 **사용자가 쓴 이름 그대로** 두고, 계정·비밀번호에 해당하는 값만 비워 보낸다. 변수 이름을 정해진 표준으로 바꿀 필요는 없다.) 비밀번호를 화면에 노출하지 않는다.
    - (내부 지침) 비워 보내는 계정/비번 item 에 역할 태그 `fgdw_role:"user"`/`"password"` 를 달아야 프록시가 키 이름·값과 무관하게 공용계정으로 치환한다. 표준이름·연결문자열 케이스는 태그 없이도 프록시 폴백이 처리. 상세·판정기준은 `references/env-resolve.md` §2.3.
+3-1. **도메인 데이터(Datalink) 조회 앱일 때:** 조회 주소 `DATALINK_QUERY_URL` 과 배포용 키 `DATALINK_APP_KEY` 는 **배포 도구가 넣어 준다 — 사용자에게 묻지 않는다.** plan 에 두 키를 `note:"datalink"` 로 적기만 하면 `env-prepare.sh` 가 빈 값으로 보내고 프록시가 진짜 값으로 채운다. 앱 코드가 `DATALINK_QUERY_URL` 이나 `X-DM-App-Key` 헤더를 쓰는데 `.env`·`env_plan` 에 두 키가 없어도 **두 키를 plan 에 추가한다**(빠지면 앱이 조회 주소 · 키 없이 뜬다). 두 키는 `note:"ask"`·`secret-gen` 으로 적지 않는다(이름이 `APP_KEY` 로 끝나도 난수 생성 대상이 아니다). 사용자에겐 "회사 데이터 조회 주소와 키는 배포 도구가 자동으로 넣어요" 한 줄만 알린다.
+   - **개인 조회 키(`dmk_…`)는 배포에 넣지 않는다.** 값이 `dmk_` 로 시작하는 설정값(변수 이름 무관 — `DATALINK_PERSONAL_KEY` 등)은 plan 에 `scope:"local"` 로 적는다. 묻지 않고, 사용자에겐 "개인 조회 키는 내 PC 개발 전용이라 배포에 넣지 않아요" 한 줄만 알린다. (`env-prepare.sh` 도 이런 값은 보내지 않고, 프록시는 이런 값이 오면 배포를 거부한다 — 아래 `PERSONAL_KEY_IN_ENV`.)
 4. **빠진 비밀·키 — 자동생성과 질문을 구분한다(`references/env-resolve.md` 규칙, 모든 앱 공통):**
    - **앱 내부 보안 키**(이름이 `JWT_SECRET*`·`SESSION_SECRET`·`SECRET_KEY`·`*_SALT`·`NEXTAUTH_SECRET`·`ENCRYPTION_KEY` 등 — 사람이 정할 값이 아닌 난수) → **plan 에 `note:"secret-gen"`·`class:"locked"` 로 적기만 한다.** ⑥의 `env-prepare.sh` 가 강한 난수를 만들어 넣는다(`gen-secret.sh` 와 같은 규약 — hex 64자). **모델은 그 값을 보지도, 명령문에 담지도 않는다.** 사용자에겐 "보안 키는 자동으로 안전하게 만들어 넣었어요"만 알리고 **묻지 않는다**(값 미출력).
    - **사람이 정하는 값**(`ADMIN_PASSWORD` 등 관리자 비번)·**외부 서비스 자격증명**(`*_API_KEY`/`*_TOKEN`/사외 `*_PASSWORD`, Supabase·외부 DB 접속값 등 — `env_plan` 에서 `note:"ask"` **이고 `scope` 가 `container`(또는 미지정)** 인 값) → **배포(⑥) 전에 반드시 한 개씩 묻는다(강제 게이트):** (⚠️ `note:"ask"` 라도 `scope:"local"` 이면 로컬 도구 전용이므로 **묻지 않는다** — 위 1 참조.)
@@ -201,12 +203,14 @@ REPORT_MD="$(grep -oE '"report"[[:space:]]*:[[:space:]]*"[^"]+"' .fursys-deploy-
   { "key": "DB_HOST",      "class": "runtime" },
   { "key": "DB_USER",      "class": "locked",  "note": "fgdw", "fgdw_role": "user" },
   { "key": "DB_PASSWORD",  "class": "locked",  "note": "fgdw", "fgdw_role": "password" },
+  { "key": "DATALINK_APP_KEY",   "class": "locked",  "note": "datalink" },
+  { "key": "DATALINK_QUERY_URL", "class": "runtime", "note": "datalink" },
   { "key": "NODE_ENV",     "class": "runtime", "value": "production" },
   { "key": "PORT",         "class": "runtime", "value": "8200" },
   { "key": "ETL_TOKEN",    "class": "locked",  "note": "ask", "scope": "local" }
 ] }
 ```
-- 각 필드는 ④·`references/env-resolve.md` 의 판정 결과 그대로다: `class`(build/runtime/locked)·`note`(`ask`/`secret-gen`/`fgdw`/`public-url`/`''`)·`scope`·`fgdw_role`(fgdw 자격증명일 때만).
+- 각 필드는 ④·`references/env-resolve.md` 의 판정 결과 그대로다: `class`(build/runtime/locked)·`note`(`ask`/`secret-gen`/`fgdw`/`datalink`/`public-url`/`''`)·`scope`·`fgdw_role`(fgdw 자격증명일 때만).
 - **`value` 는 비밀이 아닌 계산값에만 쓴다** — 운영 모드(`production`)·포트·공개 URL·멀티서비스 cross-URL(치환 완료된 실제 주소). ⚠️ **비밀번호·API 키·연결문자열을 `value` 에 적지 않는다**(그 값은 스크립트가 `.env` 에서 직접 읽는다).
 - `scope:"local"` 항목은 목록에 남겨도 스크립트가 제외한다(묻지도·보내지도 않음 — ④ 규칙 그대로).
 - 멀티서비스면 서비스별로 파일을 나눈다(`env-plan-api.json`·`env-plan-web.json`).
@@ -226,7 +230,7 @@ REPORT_MD="$(grep -oE '"report"[[:space:]]*:[[:space:]]*"[^"]+"' .fursys-deploy-
 ```
 - 값이 다른 폴더의 `.env` 에 있으면 `--dir <폴더>`(예 `--dir backend` → `backend/.env`), 여러 곳이면 `--env <경로>` 를 여러 번(앞이 우선). 멀티서비스는 서비스마다 `--name <서비스>` 로 페이로드를 구분한다.
 - 첫 줄 결과 코드로 분기한다:
-  - **`ENV_READY <경로> <개수>`** → 그 `<경로>` 를 ⑥-4 의 `--env-file` 에 그대로 넘긴다. 이어지는 `GENERATED <키>...` 는 자동 생성한 보안 키(사용자에겐 "보안 키는 자동으로 안전하게 만들어 넣었어요"만), `OMITTED`/`LOCAL_SKIPPED` 는 안 보낸 값이다(그대로 진행).
+  - **`ENV_READY <경로> <개수>`** → 그 `<경로>` 를 ⑥-4 의 `--env-file` 에 그대로 넘긴다. 이어지는 `GENERATED <키>...` 는 자동 생성한 보안 키(사용자에겐 "보안 키는 자동으로 안전하게 만들어 넣었어요"만), `OMITTED`/`LOCAL_SKIPPED` 는 안 보낸 값이다(그대로 진행). `DATALINK_AUTO <키>...` 는 배포 도구가 채울 회사 데이터 조회 주소 · 키다(사용자에겐 "회사 데이터 조회 주소와 키는 배포 도구가 자동으로 넣어요"만).
     - 함께 나오는 **`PORT <숫자>`·`VOLUMES <배열>`** 은 ⑥-4 에 그대로 쓸 배포 인자다(스크립트가 루트 `Dockerfile` 의 `EXPOSE` 와 `last-verdict.json` 의 `volumes_plan` 을 대신 읽어 준 것). `VOLUMES` 줄이 없으면 `--volumes` 를 붙이지 않는다. **멀티서비스는 `PORT` 힌트를 무시하고 `services.json` 의 port 를 쓴다.**
   - **`ENV_EMPTY <경로>`** → 보낼 설정값이 없다. 그 경로를 그대로 넘긴다(서버는 빈 목록을 미전송과 동일하게 처리한다).
   - **`ENV_MISSING <키>...`** → **배포하지 않는다(④의 강제 게이트).** 그 키를 한 개씩 쉬운 말로 묻고, 값을 받으면 ⑥-2 로 저장한 뒤 이 단계를 다시 실행한다. 사용자가 "비워두고 진행"을 **명시**하면 그 항목에 `"allow_empty": true` 를 넣어 plan 을 다시 쓰고 재실행한다. **모델이 스스로 건너뛰지 않는다.**
@@ -302,6 +306,7 @@ REPORT_MD="$(grep -oE '"report"[[:space:]]*:[[:space:]]*"[^"]+"' .fursys-deploy-
   > "예전에 만든 앱이 사라져 있어서 **같은 이름으로 다시 만들어 올리는 중이에요.** 잠시만 기다려 주세요."
   - (내부) 200 응답의 `redeployed:true` + `deploy_triggered:true`(또는 `deploy_triggered` 생략) 로 들어온 경로다.
 - **`BAD_REQUEST`(400)**: 요청에 필요한 값(주소 앞부분 등)이 빠졌어요. 다시 ③부터 진행한다. (인증 오류가 아니다 — 키는 없어졌다.)
+- **`PERSONAL_KEY_IN_ENV`(400 personal_key_in_env)**: 배포 설정값(응답의 `keys` 에 이름이 있다)에 **개인 조회 키(`dmk_…`)** 가 들어 있어 배포를 멈췄다. **앱은 만들어지지 않았다.** 사용자에게 "개인 조회 키는 내 PC 개발 전용이라 배포한 앱에 넣을 수 없어요. 배포된 앱은 배포 도구가 넣어 주는 배포용 키로 조회해요" 라고 쉬운 말로 알리고, 그 설정값을 배포 설정에서 빼도록(`.env` 가 아니라 배포에 넘긴 값에서) 안내한 뒤 ③부터 다시 진행한다. 키 값은 화면에 보여 주지 않는다.
 - **`GATE_NOT_REGISTERED`(409 not_registered)**: **AI Hub Playground 에 이 앱의 등록 신청이 없다.** 사내 서버에는 Playground 에 신청된 앱만 올릴 수 있다. **앱은 만들어지지 않았다.** ⑦-2 를 수행하고 **멈춘다**(재시도하지 않는다 — 신청은 사람이 화면에서 해야 하므로 다시 눌러도 같은 결과다). (보통은 ③-2 사전 확인에서 미리 걸러지고, 여기까지 오는 건 사전 확인을 건너뛰었거나 확인이 안 됐던 경우다 — 최종 방어선이므로 그대로 둔다.)
 - **`GATE_NO_VERDICT`(409 no_verdict)**: 서버에 등록 기록이 없다. 보통 ⑤-1 등록이 처리하므로 드물다(⑤-1 을 건너뛰었거나 등록이 누락된 경우). **로컬에 `last-verdict.json`(final=ok·commit 일치)·`_engine.json` 이 있으면 → ⑤-1(검토 결과 등록)을 실행해 등록한 뒤 ⑥을 1회 재시도**한다. 산출물이 없으면(검토를 안 돌림) "먼저 '배포 전 검토 해줘'(`/deploy-check`)를 실행해 주세요." 안내하고 멈춘다. (앱은 만들어지지 않았다 — deploy-check↔deploy 를 무한히 오가게 안내하지 말 것: 등록은 ⑤-1 이 한다.)
 - **`GATE_BLOCKED`(409 verdict_blocked)**: **서버가 배포를 막았어요.** "최근 검토에서 **통과하지 못한 버전이에요.** 리포트의 복붙 수정 프롬프트로 고친 뒤 **'배포 전 검토'를 다시 돌려 통과**시키고 배포해주세요." (앱은 만들어지지 않았다.)

@@ -64,6 +64,8 @@
 #     BAD_REQUEST                    400 (repo/subdomain 누락 등)
 #     SERVER_UNKNOWN                 400 error=unknown_server (--server 이름/uuid 를 못 찾음)
 #     SUBDOMAIN_RESERVED             400 error=reserved_subdomain (서버 지정 시 예약 주소 앞부분 거부)
+#     PERSONAL_KEY_IN_ENV            400 error=personal_key_in_env (설정값에 개인 조회 키 dmk_… — 배포 안 됨.
+#                                    keys = 해당 설정값 이름. 값은 응답에 없다)
 #     LABEL_FAILED                   502 error=label_failed (사내 인증 미들웨어를 못 붙여 배포 중단.
 #                                    **앱은 배포되지 않았다** — 재시도해도 중복 앱은 안 생긴다)
 #     PROXY_ERROR <http_code>        502 등 기타 오류
@@ -215,6 +217,7 @@ case "$HTTP" in
     case "$ERR" in
       unknown_server)     echo "SERVER_UNKNOWN" ;;
       reserved_subdomain) echo "SUBDOMAIN_RESERVED" ;;
+      personal_key_in_env) echo "PERSONAL_KEY_IN_ENV" ;;
       *)                  echo "BAD_REQUEST" ;;
     esac
     printf '%s\n' "$JSON"

@@ -59,7 +59,11 @@
 → 앵커 `DB_HOST`(IP)·`DB_NAME`(fgdw) 접두 = `DB_`. proxy 가 **같은 `DB_` 접두**인 `DB_USER`→`FGDW_SYS_USER`, `DB_PASSWORD`→`FGDW_SYS_PASSWORD` 로 치환. host/db/port 는 그대로. **`HQ_ADMIN_ACCOUNT_ID`·`VITE_HQ_ADMIN_ACCOUNT_ID`(접두 `HQ_ADMIN_ACCOUNT_`)는 `*ACCOUNT`/`*ID` 패턴에 걸려도 접속그룹(`DB_`)이 아니므로 태그하지 않아 원값 보존**(빌드 번들 오염 없음).
 
 > 표준 이름(`FGDW_DB_*`) 예도 동일 원리다: 앵커 `FGDW_DB_HOST`/`FGDW_DB_DATABASE`(접두 `FGDW_DB_`)면 `FGDW_DB_ID`/`FGDW_DB_PW`(같은 `FGDW_DB_` 접두)만 태그된다.
-4. **앱 내부 난수 보안 키 → 자동 생성**(사람이 정할 값이 아님). 키 **이름**이 아래에 매칭되면:
+3-1. **도메인 데이터(Datalink) 접속값 → 배포 도구가 넣음(묻지 않음).** `DATALINK_QUERY_URL`(조회 주소 · `runtime`) · `DATALINK_APP_KEY`(배포용 키 · `locked`) → plan 에 **`note:"datalink"`** 로 적는다. `env-prepare.sh` 가 `.env` 를 읽지 않고 빈 값 + 창구 태그(`gateway_role:"DATALINK.app_key"`/`"DATALINK.query_url"`)로 보내고, 프록시가 서버 값(`DATALINK_SYS_*`)으로 채운다 — fgdw 공용 계정 치환과 같은 방식. 표준 이름이면 note 가 빠져도 스크립트가 같은 경로로 보낸다.
+   - 앱이 Datalink 를 부르면(코드에 `DATALINK_QUERY_URL` 또는 `X-DM-App-Key` 헤더) `.env` 에 없어도 **두 키를 plan 에 넣는다.**
+   - `DATALINK_APP_KEY` 는 이름이 `APP_KEY` 로 끝나도 아래 4(난수 생성) 대상이 아니다. `note:"ask"` 로도 적지 않는다.
+   - **개인 조회 키**(값이 `dmk_` 로 시작 — 변수 이름 무관, 예 `DATALINK_PERSONAL_KEY`)는 내 PC 개발 전용이다 → `scope:"local"`. 묻지도 보내지도 않는다. 이런 값이 배포 설정값에 실리면 프록시가 배포를 거부한다(400 `personal_key_in_env`).
+4. **앱 내부 난수 보안 키 → 자동 생성**(사람이 정할 값이 아님). 키 **이름**이 아래에 매칭되면(단 3-1 의 `DATALINK_APP_KEY` 는 제외):
    `SECRET_KEY` · `*_SECRET_KEY` · `JWT_SECRET*` · `SESSION_SECRET` · `NEXTAUTH_SECRET` · `*_SALT` · `ENCRYPTION_KEY` · `APP_KEY` · `CSRF_SECRET`
    → plan 에 **`note:"secret-gen"`·`class:"locked"`** 로 적는다. `scripts/env-prepare.sh` 가 강한 난수(hex 64자 — `gen-secret.sh` 와 같은 규약)를 만들어 넣는다. **모델은 그 값을 보지 않는다**(모델 명령문·문맥에 난수가 남지 않는다). 사용자에겐 **"보안 키는 자동으로 안전하게 만들어 넣었어요"** 만 알린다(값 미출력). **묻지 않는다.**
 5. **사람이 정하는 값 → 질문.** `ADMIN_PASSWORD` · `*ADMIN_PASSWORD` · 초기 관리자 비번류 → 한 개씩 쉽게:

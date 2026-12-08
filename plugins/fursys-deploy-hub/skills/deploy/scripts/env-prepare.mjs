@@ -20,7 +20,8 @@
  *   ENV_EMPTY <out>            내보낼 항목 0개 → `[]` 를 씀(proxy 는 [] 를 미전송과 동일 처리)
  *   ENV_MISSING <KEY> ...      note:"ask" 인데 값이 없음 → 파일 안 만듦(배포 금지, 사용자에게 물어야 함)
  *   PLAN_INVALID <사유> / ENV_SRC_OUTSIDE <경로> / WRITE_FAILED <경로>
- *   부가 줄: GENERATED <KEY>... / OMITTED <KEY>... / LOCAL_SKIPPED <KEY>...
+ *   부가 줄: GENERATED <KEY>... / OMITTED <KEY>... / LOCAL_SKIPPED <KEY>... / DATALINK_AUTO <KEY>...
+ *            (DATALINK_AUTO = 도메인 데이터 접속값. 빈 값으로 보내고 proxy 가 채운다)
  * exit: 0 = ENV_READY/ENV_EMPTY, 3 = ENV_MISSING(사용자 입력 필요), 4 = 오류.
  */
 import { readFileSync, writeFileSync, existsSync, unlinkSync } from 'node:fs';
@@ -139,7 +140,13 @@ const deriveClass = (key, note) =>
   : (note === 'secret-gen' || note === 'ask' || note === 'fgdw') ? 'locked'
   : 'runtime';
 
-const out = [], missing = [], omitted = [], generated = [], localSkipped = [];
+// 도메인 데이터(Datalink) 접속값 — proxy 가 DATALINK_SYS_* 로 채우는 자리.
+const DATALINK_ROLE = { DATALINK_APP_KEY: 'DATALINK.app_key', DATALINK_QUERY_URL: 'DATALINK.query_url' };
+const DATALINK_ROLE_BY_TAG = { 'DATALINK.app_key': 'DATALINK.app_key', 'DATALINK.query_url': 'DATALINK.query_url' };
+// 개인 조회 키 접두 — proxy find_personal_keys 와 같은 기준(앞이 영문·숫자·_ 가 아닌 곳에서 시작하는 dmk_).
+const PERSONAL_KEY = /(?<![A-Za-z0-9_])dmk_/;
+
+const out = [], missing = [], omitted = [], generated = [], localSkipped = [], datalink = [];
 
 for (const it of items) {
   const key = String(it?.key ?? it?.name ?? '').trim();
@@ -161,15 +168,32 @@ for (const it of items) {
     continue;
   }
 
+  // 2-1) 도메인 데이터(Datalink) 접속값 — 값은 **빈 문자열** + 창구 태그(proxy 가 서버 값으로 채운다).
+  //      `.env` 를 읽지 않고 묻지도 않는다. 내 PC 의 개인 조회 키가 배포로 새지 않게 하기 위해서다.
+  //      표준 이름(DATALINK_APP_KEY · DATALINK_QUERY_URL)이면 note 가 없어도 이 경로로 간다.
+  const dl = DATALINK_ROLE[key] || (note === 'datalink' ? DATALINK_ROLE_BY_TAG[it?.gateway_role] : '');
+  if (dl) {
+    out.push({ key, value: '', class: dl === 'DATALINK.app_key' ? 'locked' : 'runtime', gateway_role: dl });
+    datalink.push(key);
+    continue;
+  }
+
   // 3) plan 이 값을 직접 준 경우(모델이 계산한 **비밀 아닌** 값: NODE_ENV·포트·cross-URL·공개 URL)
   if (typeof it?.value === 'string') { out.push({ key, value: it.value, class: cls }); continue; }
 
   // 4) 사용자가 채팅으로 준 값(ask.env) → 5) 로컬 .env
+  //    값이 개인 조회 키(dmk_…)면 내 PC 전용이라 보내지 않는다(proxy 는 이런 값이 오면 배포를 거부한다).
   const asked = ask.get(key);
-  if (typeof asked === 'string' && asked !== '') { out.push({ key, value: asked, class: cls }); continue; }
+  if (typeof asked === 'string' && asked !== '') {
+    if (PERSONAL_KEY.test(asked)) { localSkipped.push(key); continue; }
+    out.push({ key, value: asked, class: cls }); continue;
+  }
 
   const envVal = fromEnv(key);
-  if (typeof envVal === 'string' && envVal !== '') { out.push({ key, value: envVal, class: cls }); continue; }
+  if (typeof envVal === 'string' && envVal !== '') {
+    if (PERSONAL_KEY.test(envVal)) { localSkipped.push(key); continue; }
+    out.push({ key, value: envVal, class: cls }); continue;
+  }
 
   // 6) 값이 없음 — note 에 따라 자동생성 / 강제질문 / 제외
   if (note === 'secret-gen') {
@@ -199,4 +223,5 @@ console.log(out.length ? `ENV_READY ${outPath} ${out.length}` : `ENV_EMPTY ${out
 if (generated.length) console.log(`GENERATED ${generated.join(' ')}`);
 if (omitted.length) console.log(`OMITTED ${omitted.join(' ')}`);
 if (localSkipped.length) console.log(`LOCAL_SKIPPED ${localSkipped.join(' ')}`);
+if (datalink.length) console.log(`DATALINK_AUTO ${datalink.join(' ')}`);
 process.exit(0);
