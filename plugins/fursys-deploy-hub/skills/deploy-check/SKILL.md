@@ -67,6 +67,17 @@ node -e 'JSON.parse(require("fs").readFileSync(".fursys-deploy-hub/_engine.json"
    - **§10·§10-2 는 프레임워크 섹션이 아니라서 2번 규칙만으로는 절대 읽히지 않는다.** 그래서 이 단계가 따로 있다 — **건너뛰면 규칙이 있어도 안 읽혀서, 모델이 일반 상식으로 틀린 안내(예: Supabase 를 보고 "RLS 정책을 강화하세요")를 만들어 낸다.** 실제로 그 사고가 있었다.
    - **Supabase 는 사내가 제공하는 저장소이므로 Firebase 처럼 일괄 차단하지 않는다.** §10-2 의 표로 **DB 접근(`.from(`/`.rpc(`/`/rest/v1/`)** 과 **Storage 접근(`.storage.from(`//storage/v1/object/`)** 을 갈라, **DB 만** 위반으로 올린다. **project ref 목록은 어디에도 없다** — 사내/사외가 아니라 **접근 방식**으로 판정하므로 프로젝트가 늘어도 규칙을 고칠 일이 없다.
    - 신호가 없으면 이 단계는 넘어간다(0토큰 — grep 만).
+2-2. **주제별 데이터(Datalink · Snowflake) 앱 점검 (프레임워크와 무관 — 신호가 있으면 반드시 한다).** 아래 한 줄을 돌려 **신호가 하나라도 잡히면** `references/framework-rules.md` 의 **§10-3(주제별 데이터 — 열람자 쿠키 전달 · 배포용 키 · 직접 접속 금지)** 을 읽고 그 절의 표대로 판정한다.
+   ```bash
+   E='--exclude-dir={node_modules,.venv,venv,dist,build,.next,.git,out,coverage,.fursys-deploy-hub}'
+   # 코드 · 설정 · 패키지 목록(문서 제외 — README 의 설명 글이 신호가 되지 않게)
+   eval grep -rlIiE "'X-DM-(App-Key|Viewer-Token|App|Via)|DATALINK_QUERY_URL|snowflake-sdk|snowflake[.-](connector|snowpark|sqlalchemy)|snowflake://|jdbc:snowflake|net\.snowflake|gosnowflake|snowflakedb|snowflakecomputing\.com'" . $E --exclude='*.md' --exclude='*.mdx' --exclude='*.rst' 2>/dev/null | head
+   # 개인 조회 키 값 — 문서 포함 모든 파일
+   eval grep -rlIE "'\bdmk_[A-Za-z0-9]{32}\b'" . $E 2>/dev/null | head
+   ```
+   - **§10-3 도 프레임워크 섹션이 아니라서 2번 규칙만으로는 읽히지 않는다.** 건너뛰면 "열람자 쿠키를 넘기지 않는 앱"(열람자 구분 없이 조회 — Datalink 가 전부 거부해 앱이 빈 화면)과 "Snowflake 직접 접속"(계정 · 행 제한 우회)을 못 잡는다.
+   - **찾는 기준은 고정값이다** — Datalink 헤더 이름 · Snowflake 공식 패키지 · 드라이버 이름 · 개인 조회 키 모양(`dmk_` + 32자). 파일 종류를 가리지 않는다(yaml · requirements.txt · pom.xml 의 패키지도 걸리게). 단 **문서(`*.md` 등)는 헤더 · 패키지 신호에서 뺀다** — 설명 글에 헤더 이름이 적혀 있을 뿐인 앱이 검사에 들어오지 않게. 키 값(`dmk_`)은 문서까지 본다. `DATALINK_QUERY_URL` 은 사용자가 바꿀 수 있는 이름이라 보조 신호일 뿐이다.
+   - 신호가 없으면 이 단계는 넘어간다(0토큰 — grep 만).
 3. 오탐 가이드(owasp-checklist §3) 적용: 예시/테스트/주석/placeholder는 "추정"으로 표기.
 - **보안 축 판정:** 엔진 verdict를 기준으로 한다. 결과는 통과 / 주의 / 차단 중 하나.
   - **상향:** LLM 심화에서 **치명을 새로 발견 → 차단**, **높음을 새로 발견 → 주의** 로 올린다.

@@ -524,3 +524,87 @@ Storage 만 `URL + 키` 로 쓰거나, 서버사이드에서 Postgres 로 접속
 > 사내 데이터베이스 발급 신청은 **AI추진팀**: https://ai-library.hub.fursys.com/guides/data-db/supabase"
 - DB 호출 위치(파일·줄)를 짚어 준다. **Storage 호출 위치는 짚지 않는다**(정상이므로 불필요한 불안만 준다).
 - **"조금만 고치면 된다"는 인상을 주지 않는다** — 화면에서 직접 부르던 걸 서버로 옮기는 일이라 앱 구조가 바뀐다. 다만 **파일 저장은 그대로**라는 점은 꼭 같이 말해 준다(전부 뜯어고쳐야 한다고 오해하기 쉽다).
+
+---
+
+## 10-3. 주제별 데이터(Datalink · Snowflake) 앱 — 열람자 쿠키 전달 · 배포용 키 · 직접 접속 금지 (dmpolicy)
+
+> 사내 주제별 데이터(Snowflake 의 재고 DM 등)는 **Datalink 를 거쳐서만** 조회한다. 앱은 Snowflake 계정을 갖지 않는다.
+> 앱이 보여 주는 행은 **앱을 연 사람(열람자)의 소속 법인** 것만이어야 하고, 그 판정은 Datalink 가 **열람자 쿠키**(AI Playground 가 앱 열기 때 심는 `__hub_session`)로 한다.
+> 그래서 이 절의 실무는 세 가지다 — ① Datalink 를 부르는 앱이 **열람자 쿠키 값을 넘기는지**, ② **서명 없는 헤더(`X-Auth-User-*`)로 열람자를 대신하지 않는지**, ③ **Snowflake 에 직접 붙거나 개인 조회 키를 코드에 두지 않는지**.
+
+### 구조 (앱이 지켜야 하는 것)
+| 것 | 내용 |
+|---|---|
+| 조회 주소 | 환경변수 `DATALINK_QUERY_URL`(Datalink `/api/query`) 로 **서버 코드에서** `POST { sql, limit }` |
+| 헤더 3개 | `X-DM-App-Key` = 환경변수 `DATALINK_APP_KEY`(배포용 키, 배포 때 넣어 줌) · `X-DM-Viewer-Token` = 브라우저 요청 Cookie 의 `__hub_session`(없으면 `__hub_slack_session`) 값 · `X-DM-App` = 앱 이름 |
+| 열람자 쿠키 | HttpOnly 라 브라우저 JS 로는 못 읽는다 → 조회는 반드시 서버 쪽(API route · 백엔드)에서. `X-Auth-User-Id` 같은 헤더는 서명이 없어 **표시용**으로만 쓰고 열람자 증명 · 조회 조건에 쓰지 않는다 |
+| 내 PC 개발 | `DATALINK_PERSONAL_KEY`(본인 개인 조회 키) + `Authorization: Bearer` + `X-DM-Via: APP_DEV`. **배포본에는 넣지 않는다**(scope local) |
+| 금지 | `snowflake-sdk` · `snowflake-connector-python` 등 Snowflake 직접 접속, 개인 조회 키 `dmk_…` 하드코딩, 조회 결과를 앱 DB · 파일에 쌓아 두고 돌려 쓰기 |
+
+### 점검 신호
+> **원칙: 고정값으로만 찾는다.** 사용자가 이름을 짓는 것(환경변수 이름 · 조회 주소 호스트)은 찾는 기준으로 쓰지 않고 보조로만 쓴다.
+> 고정값 = Datalink 가 읽는 헤더 이름(`X-DM-App-Key` · `X-DM-Viewer-Token` · `X-DM-App` · `X-DM-Via`, Datalink `dmAuth.js`) · 열람자 쿠키 이름(`__hub_session` · `__hub_slack_session`, AI Playground 인증 서버) · AI Playground 가 넣는 헤더(`X-Auth-User-*` 7개) · 개인 조회 키 모양(`dmk_` + 영문·숫자 32자, Datalink `keys.js`) · Snowflake 공식 패키지 · 드라이버 이름과 `snowflakecomputing.com`.
+```bash
+E='--exclude-dir={node_modules,.venv,venv,dist,build,.next,.git,out,coverage,.fursys-deploy-hub}'
+D="--exclude='*.md' --exclude='*.mdx' --exclude='*.rst'"   # 문서 제외 — ⑦(키 값)만 문서까지 본다
+# ① Datalink 를 부르는 앱인가 — 헤더 이름(고정값). 환경변수 이름 DATALINK_QUERY_URL 은 보조
+eval grep -rnIiE "'X-DM-(App-Key|Viewer-Token|App|Via)'" . $E $D 2>/dev/null | head
+eval grep -rnIE "'DATALINK_QUERY_URL'" . $E $D 2>/dev/null | head
+# ② 열람자 쿠키 전달 — ①이 있으면 반드시 있어야 한다
+eval grep -rnIiE "'__hub_(slack_)?session|X-DM-Viewer-Token'" . $E $D 2>/dev/null | head
+# ③ 서명 없는 헤더를 열람자로 쓰는가 — AI Playground 가 넣는 7개 전부(Id · Name · Company · Company-Name · Dept · Dept-Name · Platform)
+eval grep -rnIiE "'X-Auth-User-'" . $E $D 2>/dev/null | head
+# ④ Snowflake 직접 접속 — 공식 패키지 · 드라이버 · 접속 주소(파일 종류 제한 없음: requirements.txt · pyproject.toml · pom.xml · go.mod 포함)
+eval grep -rnIiE "'snowflake-sdk|snowflake[.-](connector|snowpark|sqlalchemy)|snowflake://|jdbc:snowflake|net\.snowflake|gosnowflake|snowflakedb|snowflakecomputing\.com'" . $E $D 2>/dev/null | head
+# ⑤ 브라우저에서 Datalink 를 부르는가 — ①에 걸린 파일이 브라우저에서 실행되는 코드인지 본다(변수 이름 무관)
+#    브라우저 코드 = API route · 서버 파일 밖의 화면 코드: Next pages/*(api 제외) · 'use client' 컴포넌트 · components/ · public/*.js · Vite/CRA 의 src/*
+#    같이 볼 것: 화면용 설정값(NEXT_PUBLIC_* · VITE_* · REACT_APP_* · PUBLIC_*) 아무거나가 X-DM-* 헤더 값이나 조회 주소로 쓰이는지
+eval grep -rnIE "'(NEXT_PUBLIC|VITE|REACT_APP|PUBLIC)_[A-Z0-9_]+'" . $E $D 2>/dev/null | head -30
+# ⑥ 조회 결과 저장 (알림만) — Datalink 응답 rows 를 INSERT · writeFile · localStorage 에 쌓는 코드
+# ⑦ 개인 조회 키 값 — 파일 종류를 가리지 않는다. 걸린 파일마다 git 에서 빠지는 파일인지 확인한다
+eval grep -rnoIE "'\bdmk_[A-Za-z0-9]{32}\b'" . $E 2>/dev/null | head
+#    → git 저장소면 `git check-ignore -q <파일>` 이 성공하는 파일(.env.local 등)만 제외. 저장소가 아니면 .gitignore 의 패턴으로 판단
+```
+- **①·④·⑦ 이 모두 없으면** 이 절은 끝(주제별 데이터 앱이 아니다). 아무것도 올리지 않는다. ④(Snowflake 직접)·⑦(키 값)은 ① 없이도 판정한다 — Datalink 를 안 거치는 앱이 바로 ④ 이고, 키만 적혀 있어도 ⑦ 이다.
+- ①은 **헤더 이름**으로 본다. `DATALINK_QUERY_URL` 만 있고 헤더가 없으면 이름만 우연히 같은 앱일 수 있으니 코드를 열어 Datalink 호출인지 확인한다. 반대로 주소 변수 이름이 `DATALINK_URL` 이든 무엇이든 헤더가 있으면 Datalink 앱이다.
+- ②는 **파일 이름이 아니라 호출 지점**을 본다 — `X-DM-App-Key` 를 보내는 그 요청에 `X-DM-Viewer-Token` 이 같이 실리는지. 다른 파일에 문자열만 있고 요청에는 안 붙으면 "없음"이다.
+- ⑤는 **변수 이름이 아니라 실행 위치**로 본다. `NEXT_PUBLIC_DATALINK_KEY` · `VITE_API_TOKEN` 처럼 이름에 `DM_` 이 없어도, 그 값이 `X-DM-App-Key` 로 쓰이거나 브라우저 코드가 X-DM-* 헤더를 붙여 직접 조회하면 위반이다.
+- ⑦은 **값의 모양**으로만 판정한다. Datalink 는 개인 조회 키를 항상 `dmk_` + 영문·숫자 32자로 만들고 다른 모양은 받지 않는다. 그래서 `MY_KEY=dmk_…` · `DATALINK_TOKEN=dmk_…` 처럼 이름이 달라도, 아직 커밋 전이어도 같은 판정이다. 제외는 `.gitignore` 로 빠지는 내 PC 전용 파일(`.env.local` 등) 하나뿐이다.
+- ③은 `X-Auth-User-*` 를 화면에 보여 주는 것(표시용)은 정상이다. **어느 헤더든(이름 · 부서 · Platform 포함) `X-DM-Viewer-Token` 값으로 넣거나, 사업장 · 법인 · 담당자 WHERE 조건을 이 값으로 만들면** 위반이다.
+
+### 판정 (severity · 게이트)
+| 상황 | 판정 | 배포 | 자동수정 |
+|---|---|---|---|
+| ① 있음 · ② 없음 — 열람자 쿠키 없이 Datalink 호출 | **치명**(배포하면 모든 조회 거부 — 화면이 항상 빔) | **차단** | `sec-llm` + aiPrompt(아래 A) |
+| ③ 서명 없는 `X-Auth-User-*`(7개 중 어느 것이든) 값을 열람자 토큰 · 조회 조건으로 사용 | **치명**(Datalink 가 거부 — 화면이 항상 빔. 조회 조건이면 조작 가능) | **차단** | `sec-llm` + aiPrompt(아래 A) |
+| ⑤ 브라우저에서 실행되는 코드가 Datalink 를 직접 부름 — X-DM-* 헤더를 붙이거나, 화면용 설정값(`NEXT_PUBLIC_*` · `VITE_*` 등, **이름 무관**)을 배포용 키 · 조회 주소로 씀 | **치명**(배포용 키 노출 · 열람자 쿠키를 못 실어 화면이 빔) | **차단** | `sec-llm` + aiPrompt(아래 B) |
+| ④ Snowflake 직접 접속(공식 패키지 · 드라이버 — `snowflake-sdk` · `snowflake-connector-python` · Snowpark · SQLAlchemy · JDBC · Go — 또는 계정 주소) | **치명** | **차단** | 안내만(구조 변경 — aiPrompt null) |
+| ⑦ 개인 조회 키 **값**(`dmk_` + 영문·숫자 32자)이 git 에 올라가거나 배포에 실리는 파일에 있음 — 코드 · `.env.example` · README · json · yaml 등 **어느 파일이든**. **변수 이름 · 커밋 여부는 보지 않는다**(이름은 사용자가 마음대로 짓고, 커밋 전 검사가 보통 순서라 '커밋됨' 조건은 빠져나간다) | **치명**(시크릿) | **차단** | 값 제거(aiPrompt C) + **키 재발급 안내**(Datalink > 내 계정) — `inGitHistory` 면 강등 금지 |
+| ⑥ 조회 결과를 앱 DB · 파일에 저장 | **낮음**(알림) | 통과 | 없음 — 리포트에 "획득한 데이터의 보안 · 관리 책임은 앱 담당자에게 있다(정보 보안 서약서)" 한 줄 |
+| `X-DM-App`(앱 이름) 없음 | **낮음** | 통과 | aiPrompt 선택(헤더 한 줄 추가) |
+
+### finding 을 만들지 않는 경우
+- Datalink 를 부르지 않는 앱(① 없음). fgdw 직접 접속 앱은 §2.3(fgdw 치환) 영역이지 이 절이 아니다.
+- `X-Auth-User-*` 를 화면 표시(열람자 이름 · 법인명)에만 쓰는 것.
+- 서버 코드가 개인 조회 키를 **환경변수에서 읽기만 하는 것**(개발 모드 분기 — 변수 이름은 무엇이든). `dmk_` 값이 파일에 적혀 있을 때만 잡는다(⑦).
+- `.gitignore` 로 빠지는 파일(`.env.local` 등)에 있는 `dmk_` 값 — 내 PC 개발용 정상 위치다.
+
+### aiPrompt 템플릿 (deploy-fix 가 그대로 적용한다)
+- **A. 열람자 쿠키 전달 누락 · 서명 없는 헤더 사용**: "Datalink 조회(`DATALINK_QUERY_URL` 로 POST) 를 보내는 서버 코드에서, 브라우저 요청의 Cookie 헤더에서 `__hub_session`(없으면 `__hub_slack_session`) 값을 꺼내 `X-DM-Viewer-Token` 헤더로 함께 보내라. 값이 없으면 조회하지 말고 401 과 '열람자 정보가 없습니다. AI Playground 에서 앱을 열어 주세요.' 를 돌려준다. `X-Auth-User-Id` · `X-Auth-User-Company` 값은 열람자 토큰이나 조회 조건에 쓰지 않는다(표시용만). `X-DM-App-Key` 는 환경변수 `DATALINK_APP_KEY`, `X-DM-App` 은 앱 이름으로 같이 보낸다. 조회 호출은 서버 쪽(API route) 에서만 한다."
+- **B. 브라우저에서 조회 주소 · 키 사용**: "배포용 키 · 조회 주소를 담은 화면용 설정값(`NEXT_PUBLIC_*`/`VITE_*`/`REACT_APP_*` — 이름이 무엇이든)을 없애고 서버 전용 환경변수 `DATALINK_APP_KEY` · `DATALINK_QUERY_URL` 로 바꿔라. Datalink 호출을 서버 API route 로 옮기고, 화면은 그 API 를 same-origin 으로 부르게 한다(쿠키는 HttpOnly 라 브라우저에서는 어차피 못 읽는다). 템플릿 A 의 헤더 3개를 서버에서 붙인다."
+- **C. 개인 조회 키 제거**: "git 에 올라가는 모든 파일(코드 · `.env.example` · README 등)에서 `dmk_` 로 시작하는 값을 지워라(변수 이름이 무엇이든). 코드는 그 값을 환경변수에서 읽게 하고, `.env.example` 에는 같은 변수 이름으로 값 없는 주석 줄만 남긴다(내 PC 전용, 배포본 제외). 실제 키는 git 에 올라가지 않는 `.env.local` 에만 둔다. 키는 Datalink > 내 계정 > Claude Code 키 발급에서 **재발급**해야 한다(노출된 키는 무효 처리)."
+
+### 🚫 이렇게 안내하지 말 것
+- "앱에서 법인별로 필터를 걸어 주세요" — 행 제한은 Datalink · Snowflake 가 열람자 기준으로 건다. 앱이 WHERE 로 거르는 것은 해법이 아니다.
+- "`X-Auth-User-Company` 로 조회 조건을 만드세요" — 서명이 없어 조작 가능하다.
+- "Snowflake 계정을 발급받아 직접 붙으세요" — 앱에는 Snowflake 계정을 주지 않는다.
+
+### 대체 안내(쉬운 우리말)
+**(A) 열람자 쿠키를 안 넘기는 경우(치명 · 차단)**
+> "이 앱은 회사 데이터(Datalink)를 조회하는데, **누가 보고 있는지(열람자)** 를 함께 보내지 않고 있어요. 이대로는 Datalink 가 모든 조회를 거부해서 **화면이 비기 때문에 배포를 막았어요**.
+> AI Playground 가 앱을 열 때 넣어 주는 로그인 쿠키(`__hub_session`) 값을 서버 코드에서 꺼내 조회할 때 같이 보내면 돼요. `/deploy-fix` 로 자동으로 고칠 수 있어요."
+
+**(B) Snowflake 에 직접 붙는 경우(치명 · 차단)**
+> "이 앱은 **데이터 창고(Snowflake)에 직접** 접속하고 있어요. 사내에서는 앱에 창고 계정을 주지 않고, **Datalink 를 거쳐** 조회하는 방식만 허용해요(그래야 보는 사람 소속에 맞게 자료가 걸러져요).
+> 조회 부분을 Datalink 조회 주소(`DATALINK_QUERY_URL`)로 바꿔 주세요. 배포할 때 주소와 키는 넣어 드려요. 방법은 Datalink 의 Claude Code 안내문 '배포 앱을 만들 때' 에 있어요."

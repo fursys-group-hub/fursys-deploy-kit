@@ -15,9 +15,9 @@
 #   SCAFFOLD_FAILED        create-app 실패(출력 이어서 표시 — 우회/추측 금지)
 set -uo pipefail
 
-NAME="${1:-}"; TYPE="${2:-}"; FGDW="${3:-}"
+NAME="${1:-}"; TYPE="${2:-}"; FGDW="${3:-}"; DATALINK="${4:---no-datalink}"
 if [ -z "$NAME" ] || [ -z "$TYPE" ] || [ -z "$FGDW" ]; then
-  echo "USAGE create-app.sh <name> <web-next|data-fastapi|dashboard-vite> <--fgdw|--no-fgdw>" >&2
+  echo "USAGE create-app.sh <name> <web-next|data-fastapi|dashboard-vite> <--fgdw|--no-fgdw> [--datalink|--no-datalink]" >&2
   exit 2
 fi
 
@@ -29,11 +29,23 @@ case "$FGDW" in
   --fgdw|--no-fgdw) ;;
   *) echo "BAD_FGDW"; exit 0 ;;
 esac
+case "$DATALINK" in
+  --datalink|--no-datalink) ;;
+  *) echo "BAD_DATALINK"; exit 0 ;;
+esac
+# 정적(dashboard-vite)은 서버가 없어 주제별 데이터 조회 불가
+[ "$TYPE" = "dashboard-vite" ] && DATALINK="--no-datalink"
 
 # 비대화: --type 과 fgdw 플래그를 모두 넘겨 create-app 이 되묻지 않게 한다.
 # --no-install / --no-git 은 넣지 않는다(실사용자에겐 설치·git 초기화가 정상으로 끝나야 함).
 if OUT="$(npx @fursys/create-app@latest "$NAME" --type="$TYPE" "$FGDW" 2>&1)"; then
   echo "SCAFFOLD_OK $NAME"
+  # 배포 도구가 쓰는 기록 폴더(.fursys-deploy-hub/)는 저장소에 올리지 않는다
+  GI="$NAME/.gitignore"
+  if [ -d "$NAME" ] && ! grep -qxF ".fursys-deploy-hub/" "$GI" 2>/dev/null; then printf '
+# 배포 도구 기록
+.fursys-deploy-hub/
+' >> "$GI"; fi
   # 사용자 노출 완료 메시지를 스크립트가 직접 조립한다(모델은 ===SHOW===~===END=== 사이를 그대로 보여주기만 함 → 모델별 편차 제거).
   # 빌드 원시출력($OUT)은 사용자에게 노출하지 않는다(예: .env 기술 안내를 모델이 임의로 끌어오던 문제 차단).
   case "$TYPE" in
@@ -43,18 +55,25 @@ if OUT="$(npx @fursys/create-app@latest "$NAME" --type="$TYPE" "$FGDW" 2>&1)"; t
   esac
   DEST="$(pwd)/$NAME"
   if [ "$FGDW" = "--fgdw" ]; then
-    FGDW_LINE="- 회사 데이터 창고(fgdw): 연결됨 (읽기 전용 — 자료를 조회해서 보여주기만 가능, 저장·수정은 안 돼요)"
-    FGDW_NOTE=$'\n\n> ⚠️ **fgdw 연결 계정:** DATALink에서 발급받은 아이디와 패스워드 설정은 각자 진행해주세요. (프로젝트의 `.env` 파일에 본인 계정을 입력하면 돼요 — 파일에 안내가 적혀 있고, 배포 시 공용계정으로 자동 치환돼요.)'
+    FGDW_LINE="- ERP 화면별 데이터: 연결됨 (읽기 전용 — 자료를 조회해서 보여주기만 가능, 저장·수정은 안 돼요)"
+    FGDW_NOTE=$'\n\n> ⚠️ **ERP 화면별 데이터 연결 계정:** DATALink에서 발급받은 아이디와 패스워드 설정은 각자 진행해주세요. (프로젝트의 `.env` 파일에 본인 계정을 입력하면 돼요 — 파일에 안내가 적혀 있고, 배포 시 공용계정으로 자동 치환돼요.)'
   else
-    FGDW_LINE="- 회사 데이터 창고(fgdw): 연결 안 함"
+    FGDW_LINE="- ERP 화면별 데이터: 연결 안 함"
     FGDW_NOTE=""
+  fi
+  if [ "$DATALINK" = "--datalink" ]; then
+    DL_LINE=$'\n- 주제별 데이터: 사용 (읽기 전용 — 앱을 연 사람의 소속 법인 자료만 보여요)'
+    DL_NOTE=$'\n\n> ⚠️ **주제별 데이터 개발 키:** 내 PC에서 만들 때 쓰는 개인 조회 키는 Datalink MCP 등록에 들어 있는 키를 제가 알아서 옮겨 둬요(따로 입력할 것 없어요). 등록을 안 하셨다면 DATALink > 내 계정 > Claude Code 키 발급의 등록 명령을 먼저 실행해 주세요. 아이디·비밀번호는 필요 없어요.'
+  else
+    DL_LINE=""
+    DL_NOTE=""
   fi
   # DB 안내는 type 에 따라 분기한다. dashboard-vite 는 nginx 정적이라 서버 런타임이 없어
   # DB 를 붙일 수 없다(붙이려면 웹 서비스로 새로 만들어야 함). 나머지는 백엔드가 있어 별도 DB 추가가 가능.
   if [ "$TYPE" = "dashboard-vite" ]; then
     DB_NOTE="> 💡 이 종류는 화면만 보여주는 정적 앱이라 자료 저장·DB는 붙일 수 없어요. 나중에 입력을 기록·조회해야 한다면 \`/create-app\` 으로 '웹 서비스'를 새로 만들어 주세요(그쪽은 DB를 붙일 수 있어요)."
   else
-    DB_NOTE=$'> 💡 만약 자료를 저장·수정해야 한다면(예: 사용자 입력을 기록), 회사 데이터 창고(fgdw)는 읽기 전용이라 안 돼요. 별도 DB가 필요하고, 만든 뒤 이 가이드를 보고 추가하면 돼요 →\n> https://ai-library.hub.fursys.com/guides/data-db/overview'
+    DB_NOTE=$'> 💡 만약 자료를 저장·수정해야 한다면(예: 사용자 입력을 기록), 회사 데이터 창고는 읽기 전용이라 안 돼요. 별도 DB가 필요하고, 만든 뒤 이 가이드를 보고 추가하면 돼요 →\n> https://ai-library.hub.fursys.com/guides/data-db/overview'
   fi
   cat <<EOF
 ===SHOW===
@@ -64,7 +83,7 @@ if OUT="$(npx @fursys/create-app@latest "$NAME" --type="$TYPE" "$FGDW" 2>&1)"; t
 
 \`${DEST}\`
 - 종류: ${KIND}
-${FGDW_LINE}${FGDW_NOTE}
+${FGDW_LINE}${DL_LINE}${FGDW_NOTE}${DL_NOTE}
 
 **이제 이런 순서로 진행하시면 돼요**
 
